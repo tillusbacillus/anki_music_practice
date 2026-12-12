@@ -1,0 +1,84 @@
+<div class="valve" data-valve="VIEW_ID">
+<label>♩ BPM <input type="number" min="20" max="300" value="WORK_BPM"></label>
+<button type="button">Start click</button>
+<label>Volume <input type="range" min="0" max="100"></label>
+<div>Best clean tempo · BEST_BPM BPM</div>
+<div id="valve-audio-panel">TAKE_PANEL</div>
+</div>
+<script>
+(function(){
+window.valveStop?.();
+const host=document.querySelector('[data-valve="VIEW_ID"]');
+if(!host)return;
+const bpm=host.querySelector('input[type=number]'), volume=host.querySelector('input[type=range]'),
+ button=host.querySelector('button'), panel=host.querySelector('#valve-audio-panel');
+const send=cmd=>pycmd('valve-audio:CARD_ID:VIEW_ID:'+cmd);
+volume.value=localStorage.valveVolume||65;
+let audio=null,timer=null,next=0,beat=0,counting=false,original='';
+function stop(){
+ clearInterval(timer);
+ if(audio){audio.close();audio=null}
+ button.textContent='Start click';
+ if(counting){panel.innerHTML=original;counting=false;button.disabled=bpm.disabled=false}
+}
+window.valveStop=stop;
+function update(html){
+ panel.innerHTML=html;
+ bpm.disabled=!!panel.querySelector('[data-action="stop"]');
+ button.disabled=false;
+ if(!bpm.disabled)stop();
+}
+window.valveUpdate=update;
+bpm.disabled=!!panel.querySelector('[data-action="stop"]');
+function tick(){
+ if(!host.isConnected){stop();return}
+ while(next<audio.currentTime+.12){
+   const osc=audio.createOscillator(),gain=audio.createGain();
+   osc.connect(gain);gain.connect(audio.destination);
+   osc.frequency.value=beat%4===0?1450:1050;
+   gain.gain.setValueAtTime(.2*volume.value/100,next);
+   gain.gain.linearRampToValueAtTime(0,next+.035);
+   osc.start(next);osc.stop(next+.04);
+   if(counting && beat<=8){
+     const n=beat,ctx=audio;
+     setTimeout(()=>{
+       if(ctx!==audio||!counting||!host.isConnected)return;
+       if(n<8)panel.querySelector('strong').textContent=String(8-n);
+       else{
+         counting=false;
+         panel.textContent='Recording…';
+         send('record-'+bpm.value);
+       }
+     },Math.max(0,(next-ctx.currentTime)*1000));
+   }
+   next+=60/Math.max(20,Math.min(300,Number(bpm.value)||60));beat++;
+ }
+}
+async function start(record){
+ stop();bpm.onchange();
+ try{
+   const ctx=audio=new AudioContext();
+   if(record){
+     counting=true; original=panel.innerHTML;
+     bpm.disabled=button.disabled=true;
+     panel.innerHTML='Count in <strong style="font-size:1.6em;font-variant-numeric:tabular-nums">·</strong> <button data-action="cancel">Cancel</button>';
+   }
+   await ctx.resume();
+   if(audio!==ctx)return;
+   beat=0;next=ctx.currentTime+.06;
+   button.textContent='Stop click';timer=setInterval(tick,25);tick();
+ }catch(e){stop();alert('Could not start metronome. '+e.message)}
+}
+bpm.oninput=()=>{if(bpm.value&&bpm.validity.valid)pycmd('valve-tempo:CARD_ID:'+bpm.value)};
+bpm.onchange=()=>{bpm.value=Math.min(300,Math.max(20,Math.round(Number(bpm.value)||60)));bpm.oninput()};
+volume.oninput=()=>localStorage.valveVolume=volume.value;
+button.onclick=()=>audio?stop():start(false);
+panel.onclick=e=>{
+ const cmd=e.target.dataset.action;
+ if(!cmd)return;
+ if(cmd==='record')start(true);
+ else if(cmd==='cancel')stop();
+ else {stop();send(cmd)}
+};
+})();
+</script>

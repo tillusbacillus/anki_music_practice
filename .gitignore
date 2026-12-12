@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+dist/
+*.ankiaddon
+*.wav
+*.pcm
+*.apkg
+*.colpkg
+*.anki2
+.venv/
+.env
